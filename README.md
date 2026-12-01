@@ -17,10 +17,11 @@ pinned: false
 4.  [Features](#4-features)
 5.  [Performance Metrics](#5-performance-metrics)
 6.  [Tech Stack](#6-tech-stack)
-7.  [Project Structure](#7-project-structure)
-8.  [How to Run the App](#8-how-to-run-the-app)
-9.  [Difficulties Faced](#9-difficulties-faced)
-10. [Future Improvements](#10-future-improvements)
+7.  [Architecture](#7-architecture)
+8.  [Project Structure](#8-project-structure)
+9.  [How to Run the App](#9-how-to-run-the-app)
+10. [Difficulties Faced](#10-difficulties-faced)
+11. [Future Improvements](#11-future-improvements)
 
 ---
 
@@ -145,7 +146,84 @@ Below are the benchmarked performance metrics for the **Summarizer Engine** acro
 
 ---
 
-## 7. Project Structure
+## 7. Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                        USER BROWSER (Frontend)                           │
+│          HTML5 / CSS3 / Vanilla JS  ·  Neural Grid UI                   │
+└─────────────────────────┬───────────────────────────────────────────────┘
+                           │  REST API  (HTTP/JSON)
+                           ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                     FastAPI Backend  (api.py)                            │
+│    /api/init  ·  /api/upload  ·  /api/process  ·  /api/status           │
+└──────┬────────────────────────────────────────────────────────┬─────────┘
+       │  Route by source type                                   │
+       ▼                                                         │
+┌──────────────────────────────────────────┐                    │
+│               INGESTORS                  │                    │
+│                                          │                    │
+│  ┌─────────────┐  ┌────────────────────┐ │                    │
+│  │FileIngestor │  │  ImageIngestor     │ │                    │
+│  │(PDF / text) │  │  PaddleOCR         │ │                    │
+│  │ PyMuPDF     │  │  → Gemini Vision   │ │                    │
+│  │ extracts    │  │    (fallback)      │ │                    │
+│  │ text +      │  └────────────────────┘ │                    │
+│  │ PIL images  │                          │                    │
+│  └─────────────┘  ┌────────────────────┐ │                    │
+│                   │  YouTubeIngestor   │ │                    │
+│                   │  TranscriptAPI     │ │                    │
+│                   └────────────────────┘ │                    │
+│                   ┌────────────────────┐ │                    │
+│                   │  SearchIngestor    │ │                    │
+│                   │  DuckDuckGo +      │ │                    │
+│                   │  BeautifulSoup     │ │                    │
+│                   └────────────────────┘ │                    │
+└──────────────────────────┬───────────────┘                    │
+                           │ Standardized dict                  │
+                           │ { text_pages, images }             │
+                           ▼                                     │
+┌─────────────────────────────────────────────────────────────┐  │
+│                 MultiModalRAGProcessor                       │  │
+│                                                             │  │
+│  Text chunks ──► CLIP ViT-B/32  ──► 512-dim vector         │  │
+│                  embed_text()                               │  │
+│                                                             │  │
+│  PIL images ───► CLIP ViT-B/32  ──► 512-dim vector         │  │
+│                  embed_image()       (L2-normalized)        │  │
+│                                                             │  │
+│  ┌────────────────────────┐   ┌──────────────────────────┐ │  │
+│  │  FAISS Vector Index    │   │  Image Data Store        │ │  │
+│  │  (cosine similarity)   │   │  { id → base64 }         │ │  │
+│  │  all text + image docs │   │  key-value lookup        │ │  │
+│  └───────────┬────────────┘   └──────────────────────────┘ │  │
+└──────────────┼──────────────────────────────────────────────┘  │
+               │  similarity_search_by_vector                     │
+               ▼                                                   │
+┌─────────────────────────────────────────────────────────────┐  │
+│                     PROCESSORS                               │  │
+│                                                             │  │
+│  SummarizerProcessor          QuizProcessor                 │  │
+│  · k = 5–12 (by mode)         · k = 10 (fixed)             │  │
+│  · max 2 images in ctx        · max 3 images in ctx         │  │
+│  · 7 summary styles           · JSON output via Pydantic    │  │
+│                                                             │  │
+│          └───────────── Gemini 2.5 Flash ──────────────┘   │◄─┘
+│                         (temp = 0.3)                        │
+└─────────────────────────────┬───────────────────────────────┘
+                              │  JSON Response
+                              ▼
+                         Frontend UI
+```
+
+> See [IMPLEMENTATION.md](IMPLEMENTATION.md) for the full technical breakdown: embedding dimensions, chunking strategy, distance metric, retrieval k-values, and re-ranking decisions.
+
+---
+
+## 8. Project Structure
+
+
 
 ```bash
 BrainBolt/
@@ -173,7 +251,7 @@ BrainBolt/
 
 ---
 
-## 8. How to Run the App
+## 9. How to Run the App
 
 ### Requirements
 *   Python 3.10 or higher installed.
@@ -199,7 +277,7 @@ BrainBolt/
 
 ---
 
-## 9. Difficulties Faced
+## 10. Difficulties Faced
 
 1.  **Multimodal RAG Complexity:**
     *   *Challenge:* Standard RAG only handles text. We needed to ingest images and keep them linked to their descriptive text.
@@ -215,7 +293,7 @@ BrainBolt/
 
 ---
 
-## 10. Future Improvements
+## 11. Future Improvements
 
 *   **Streaming Responses:** Implement Server-Sent Events (SSE) to stream the summary token-by-token to the frontend for a "ChatGPT-like" typing effect.
 *   **History Persistence:** Add a local database (SQLite) to save user summaries and quizzes so they persist after a page refresh.
